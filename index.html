@@ -454,6 +454,15 @@ details.more2 summary::-webkit-details-marker{display:none}
     const md = d => +d.slice(5,7) + '/' + +d.slice(8,10);
     const H = P.holdings, C = A && A.cards;
     let out = '';
+    // 0. 오늘 브리핑 — 데이터 기준일 + 오늘 핵심 경제 이슈(여러 곳이 다룬 순, 내 보유 연결 표시)
+    //    기준일을 첫 화면에 둔 이유: 보유 종목 10/12·뉴스레터 11/14 에 멈춘 걸 12/02 까지 몰랐다.
+    const F = D.freshness || {}, lag = d => d ? Math.round((new Date(TODAY) - new Date(d.slice(0,10))) / 864e5) : null;
+    const fr = [['보유 종목', F.holdings, 3], ['뉴스레터', F.letters, 2], ['뉴스', F.news, 2]];
+    const stale = fr.filter(([, d, lim]) => d == null || lag(d) > lim);
+    out += `<div class="note" style="margin:0 0 8px">${fr.map(([l, d]) => `${l} ${d ? md(d) : '없음'}`).join(' · ')} · 갱신 ${esc((D.generated_at || '').slice(5,16).replace('T',' ').replace('-','/'))}</div>`;
+    if (stale.length) out += `<div class="box ins" style="--c:var(--up)"><div class="q">${stale.map(([l, d]) => `${l} ${d ? md(d) + ' 이후 멈춤' : '없음'}`).join(' · ')}</div><div class="m">아래 내용이 오늘 기준이 아닐 수 있어요.</div></div>`;
+    const dd = days()[0];
+    if (dd && ((D.digest || {})[dd] || []).length) out += digestBlock(dd, (dd === TODAY ? '오늘' : md(dd)) + ' 핵심 경제 이슈') + '<div style="height:10px"></div>';
 
     // 1. 내 순자산 — 화면 맨 위 한 장
     if (A && A.mine){
