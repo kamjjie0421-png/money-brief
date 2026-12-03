@@ -237,6 +237,32 @@ details.more2 summary::-webkit-details-marker{display:none}
 .dgc .rl2{display:flex;flex-direction:column;gap:6px;margin:8px 0 10px}
 .dgc .rl2 a{font-size:13.5px;color:var(--ink);text-decoration:none;line-height:1.45}
 .dgc .rl2 a span{color:var(--mute);font-size:12px;margin-left:4px}
+/* ETF 상세 시트 */
+.er{cursor:pointer}
+.er:active{opacity:.6}
+.er .go3{color:var(--mute);font-size:13px;margin-left:4px}
+.shbg{position:fixed;inset:0;background:rgba(0,0,0,.38);z-index:20}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;max-height:88vh;overflow-y:auto;overscroll-behavior:contain;
+  background:var(--bg);border-radius:20px 20px 0 0;padding:6px 0 calc(20px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.18)}
+.sheet .grab{width:40px;height:5px;border-radius:99px;background:var(--line);margin:4px auto 6px}
+.sheet .sh-top{position:sticky;top:-6px;background:var(--bg);padding:8px 0 10px;z-index:1;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.sheet h3{margin:0;font-size:19px;letter-spacing:-.03em;line-height:1.35}
+.sheet .code{font-size:12.5px;color:var(--mute);font-weight:500;margin-top:2px}
+.sheet .x{border:0;background:var(--surface2);width:32px;height:32px;border-radius:10px;font-size:18px;color:var(--sub);flex:0 0 auto}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}
+.kv dt{color:var(--sub)} .kv dd{margin:0;text-align:right;font-weight:600}
+.rets{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:4px}
+.rets div{background:var(--surface2);border-radius:10px;padding:7px 6px;text-align:center}
+.rets span{display:block;font-size:11.5px;color:var(--mute)} .rets b{font-size:14.5px}
+.wbar{display:grid;grid-template-columns:1fr 54px;gap:3px 10px;align-items:center;font-size:13.5px}
+.wbar .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wbar .nm small{color:var(--mute);margin-left:4px;font-size:11.5px}
+.wbar .w{text-align:right;font-weight:700}
+.wbar .bb{grid-column:1/-1;height:6px;border-radius:4px;background:var(--surface2);margin-bottom:6px;overflow:hidden}
+.wbar .bb span{display:block;height:100%;background:#4C72B0;border-radius:4px}
+.chipline{display:flex;flex-wrap:wrap;gap:6px}
+.chipline span{font-size:12.5px;padding:4px 9px;border-radius:999px;background:var(--surface2);border:1px solid var(--line)}
+.srcs a{color:var(--accent);font-weight:700;text-decoration:none;margin-right:12px;font-size:13px}
 .lock{max-width:340px;margin:24vh auto 0;text-align:center}
 .lock .logo{width:56px;height:56px;border-radius:16px;background:var(--accent);display:grid;place-items:center;margin:0 auto 14px}
 .lock input{width:100%;font-size:16px;padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);margin:18px 0 8px;outline:none}
@@ -267,6 +293,8 @@ details.more2 summary::-webkit-details-marker{display:none}
   </div></header>
   <main class="wrap" id="main"></main>
 </div>
+<div id="shbg" class="shbg" hidden></div>
+<div id="sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="ETF 상세"><div class="wrap" id="sheetBody"></div></div>
 <script>
 (() => {
   const KEY = 'moneybrief.pw.v1', PAGE = 8;
@@ -322,6 +350,12 @@ details.more2 summary::-webkit-details-marker{display:none}
     window.setMine = v => { S.mineOnly = v; S.theme = null; S.shown = PAGE; render(); };
     window.goIssues = t => { S.tab = 'news'; S.mineOnly = true; S.day = days()[0]; S.theme = t; S.shown = PAGE; render(); window.scrollTo(0,0); };
     window.openTheme = t => { S.openTheme = (S.openTheme === t ? null : t); render(); };
+    window.openEtf = i => openEtf(((D.portfolio || {}).holdings || {}).etfs[i].name);
+    window.openEtfByName = n => openEtf(decodeURIComponent(n));
+    window.__etfT = v => { S.etfOpen = v; };   // 다시 그려도 펼친 상태 유지
+    window.closeEtf = () => { $('#sheet').hidden = $('#shbg').hidden = true; document.body.style.overflow = ''; };
+    $('#shbg').onclick = window.closeEtf;
+    addEventListener('keydown', e => { if (e.key === 'Escape') window.closeEtf(); });
     render();
   }
   function move(step){ const ds = days(), i = ds.indexOf(S.day) + step; if (i >= 0 && i < ds.length){ S.day = ds[i]; S.theme = null; S.shown = PAGE; render(); window.scrollTo(0,0); } }
@@ -445,6 +479,50 @@ details.more2 summary::-webkit-details-marker{display:none}
             ${c.url ? `<a class="go" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">대표 기사 원문 ↗</a>` : ''}</div>
         </div>`; }).join('')}</div>`;
   }
+
+  // ETF 상세 시트 — 사실만 적는다(사라·팔라 판단 없음). 숫자마다 기준일을 같이 둔다
+  function openEtf(name){
+    const P = D.portfolio || {}, d = (P.etf_detail || {})[name], g = ((P.holdings || {}).etfs || []).find(x => x.name === name);
+    if (!d) return;
+    const m = n => Math.round(n/1e4).toLocaleString('ko-KR');
+    const pct = v => v == null ? '–' : `<b class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '+' : ''}${(+v).toFixed(2)}%</b>`;
+    const ymd = s => s ? (s.length === 8 ? `${s.slice(0,4)}.${s.slice(4,6)}.${s.slice(6)}` : s.replace(/-/g, '.')) : '';
+    let h = `<div class="grab"></div><div class="sh-top"><div><h3>${esc(d.name || name)}</h3><div class="code">${esc(d.code || '')}${d.issuer ? ' · ' + esc(d.issuer) : ''}${d.overseas ? ' · 해외 상장' : ''}</div></div><button class="x" onclick="closeEtf()" aria-label="닫기">✕</button></div>`;
+    if (d.error) h += `<div class="warn"><b>${esc(d.error)}</b><span>다음 갱신 때 다시 받아요.</span></div>`;
+    if (g) h += `<div class="box"><div class="hd2"><b>내가 가진 것</b><span>${esc(P.as_of ? md2(P.as_of) : '')} 뱅크샐러드 기준</span></div>
+      <dl class="kv num"><dt>지금 금액</dt><dd>${m(g.value)}만원</dd><dt>넣은 돈</dt><dd>${m(g.principal)}만원</dd><dt>넣은 돈 대비</dt><dd>${pct(g.ret)}</dd><dt>계좌</dt><dd>${esc(g.firms.join('·'))}</dd></dl></div>`;
+    const pr = d.price || {};
+    if (pr.now != null || d.fee != null) h += `<div class="box"><div class="hd2"><b>기본 정보</b><span>네이버 증권</span></div><dl class="kv num">
+      ${pr.now != null ? `<dt>현재가</dt><dd>${pr.cur === 'USD' ? '$' + esc(pr.now) : (+pr.now).toLocaleString('ko-KR') + '원'} ${pr.chg != null ? pct(+pr.chg) : ''}</dd>` : ''}
+      ${d.index ? `<dt>기초지수</dt><dd>${esc(d.index)}</dd>` : ''}
+      ${d.fee != null ? `<dt>총보수 (연)</dt><dd>${(+d.fee).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}%</dd>` : ''}
+      ${d.nav_total ? `<dt>순자산</dt><dd>${esc(d.nav_total)}원</dd>` : ''}
+      ${d.listed ? `<dt>상장일</dt><dd>${ymd(d.listed)}</dd>` : ''}
+      ${d.dividend && d.dividend.count ? `<dt>분배</dt><dd>올해 ${d.dividend.count}회 (${esc(d.dividend.months)}월)${d.dividend.yield != null ? ` · 최근 1년 ${d.dividend.yield}%` : ''}</dd>` : ''}
+      ${pr.at ? `<dt>가격 기준</dt><dd>${esc(pr.at)} (현지)</dd>` : ''}
+      </dl>${d.fee != null ? '<div class="note">총보수는 운용사가 공시한 값이에요. 매매·기타 비용이 더해진 실제 부담(합성총보수)은 이보다 클 수 있어요.</div>' : ''}</div>`;
+    if (d.summary) h += `<div class="box"><div class="hd2"><b>어떤 상품인가</b></div><div style="font-size:14px;color:var(--sub);line-height:1.6">${esc(d.summary)}</div></div>`;
+    const R = d.returns && d.returns.rows || [];
+    if (R.length) h += `<div class="box"><div class="hd2"><b>기간 수익률</b><span>${esc(d.returns.as_of || '')} 기준 · 시장가격</span></div>
+      <div class="rets num">${R.filter(r => r.k !== '1일').map(r => `<div><span>${esc(r.k)}</span>${pct(r.v)}</div>`).join('')}</div></div>`;
+    const mix = [['자산', d.asset], ['나라', d.country], ['업종', d.sector]].filter(([, v]) => v && v.length);
+    if (mix.length) h += `<div class="box"><div class="hd2"><b>무엇에 나눠 담았나</b><span>네이버 증권</span></div>
+      ${mix.map(([k, v]) => `<div style="margin-top:8px"><div class="note" style="margin:0 0 5px">${k}</div><div class="chipline num">${v.slice(0,6).map(x => `<span>${esc(x.k)} ${(+x.w).toFixed(1)}%</span>`).join('')}</div></div>`).join('')}</div>`;
+    const HD = d.holdings;
+    if (HD && HD.rows && HD.rows.length){
+      const top = HD.rows[0].w || 1, t10 = HD.rows.slice(0,10).reduce((a, r) => a + r.w, 0);
+      const nv = HD.source === '네이버 증권 상위 10';
+      h += `<div class="box"><div class="hd2"><b>구성종목</b><span>${nv ? '네이버 증권 상위 10' : `${ymd(HD.as_of)} 기준 · ${HD.count}개`}</span></div>
+        <div class="note" style="margin:0 0 10px">${nv ? `전체 구성종목을 아직 못 받아 비중 큰 10개만 보여 줘요(기준일 표시 없음). 이 10개가 ${t10.toFixed(1)}%예요.`
+          : `비중 큰 순서로 ${Math.min(HD.rows.length, HD.count)}개${HD.count > HD.rows.length ? '만' : ''} 보여 줘요. 위 10개가 ${t10.toFixed(1)}%예요.`}</div>
+        <div class="wbar num">${HD.rows.map(r => `<div class="nm">${esc(r.name)}${r.ticker ? `<small>${esc(r.ticker)}</small>` : ''}</div><div class="w">${r.w.toFixed(2)}%</div><div class="bb"><span style="width:${r.w/top*100}%"></span></div>`).join('')}</div></div>`;
+    } else if (!d.error) h += `<div class="box"><div class="hd2"><b>구성종목</b></div><div class="note" style="margin:0">${d.overseas ? '해외 상장 ETF는 구성종목을 아직 못 받아요. 아래 링크에서 볼 수 있어요.' : '구성종목을 아직 못 받았어요. 다음 갱신 때 다시 받아요.'}</div></div>`;
+    h += `<div class="note srcs" style="margin-top:14px">${d.url ? `<a href="${esc(d.url)}" target="_blank" rel="noopener">네이버 증권</a>` : ''}${HD && HD.url && HD.source !== '네이버 증권 상위 10' ? `<a href="${esc(HD.url)}" target="_blank" rel="noopener">funetf 구성종목</a>` : ''}</div>
+      <div class="note">정보 받은 시각 ${esc((d.fetched_at || '').replace('T', ' ').slice(5,16))} · 사실만 모았어요. 사고팔지는 직접 정해요.</div>`;
+    $('#sheetBody').innerHTML = h;
+    $('#sheet').hidden = $('#shbg').hidden = false; $('#sheet').scrollTop = 0; document.body.style.overflow = 'hidden';
+  }
+  const md2 = d => +d.slice(5,7) + '/' + +d.slice(8,10);
 
   function assets(){
     const P = D.portfolio, A = D.asset;
@@ -600,12 +678,22 @@ details.more2 summary::-webkit-details-marker{display:none}
     // 5. 많이 가진 종목 10
     const mx = Math.max(...H.top.map(g => g.value), 1);
     fold += `<div class="pf-h">많이 가진 종목 10개</div><div class="pf-s">막대 길이 = 지금 금액 · 오른쪽 = 넣은 돈 대비 수익률(빨강 오름 · 파랑 내림). 나머지 ${H.rest.count}개 합계 ${m(H.rest.value)}만원.</div>
-      <div class="box"><div class="hb">${H.top.map(g => `<div class="row"><div class="t"><span><b>${esc(g.name)}</b>${g.etf ? '<span class="etf">ETF</span>' : ''}<small>${esc(g.firms.join('·'))}</small></span>
+      <div class="box"><div class="hb">${H.top.map(g => { const ed = g.etf && (P.etf_detail || {})[g.name]; return `<div class="row${ed ? ' er' : ''}"${ed ? ` onclick="openEtfByName('${encodeURIComponent(g.name)}')"` : ''}><div class="t"><span><b>${esc(g.name)}</b>${g.etf ? '<span class="etf">ETF</span>' : ''}${ed ? '<span class="go3">›</span>' : ''}<small>${esc(g.firms.join('·'))}</small></span>
         <span class="pill num ${g.ret >= 0 ? 'up' : 'down'}">${g.ret >= 0 ? '+' : ''}${g.ret}%</span></div>
         <div class="bar"><span style="width:${g.value/mx*100}%;background:#4C72B0"></span></div>
-        <div class="t" style="margin-top:4px"><small style="margin:0">${m(g.value)}만원</small><small>넣은 돈 ${m(g.principal)}만</small></div></div>`).join('')}</div></div>`;
+        <div class="t" style="margin-top:4px"><small style="margin:0">${m(g.value)}만원</small><small>넣은 돈 ${m(g.principal)}만</small></div></div>`; }).join('')}</div></div>`;
 
     out += `<details class="more2"><summary>주제별 쏠림 · 많이 가진 종목 10개 ›</summary>${fold}</details>`;
+    const EL = H.etfs || [];
+    if (EL.length){
+      const ex = Math.max(...EL.map(g => g.value), 1);
+      out += `<details class="more2"${S.etfOpen ? ' open' : ''} ontoggle="window.__etfT && window.__etfT(this.open)"><summary>가진 ETF ${EL.length}개 · 누르면 구성종목과 최신 정보 ›</summary>
+        <div class="pf-s" style="margin-top:12px">금액 순서예요. 종목을 누르면 운용사·보수·기간 수익률·구성종목이 열려요. 같은 ETF를 여러 계좌에 가졌으면 합쳐서 보여 줘요.</div>
+        <div class="box"><div class="hb">${EL.map((g, i) => `<div class="row er" onclick="openEtf(${i})"><div class="t"><span><b>${esc(g.name)}</b><span class="go3">›</span><small>${esc(g.firms.join('·'))}</small></span>
+          <span class="pill num ${g.ret >= 0 ? 'up' : 'down'}">${g.ret >= 0 ? '+' : ''}${g.ret}%</span></div>
+          <div class="bar"><span style="width:${g.value/ex*100}%;background:#4C72B0"></span></div>
+          <div class="t" style="margin-top:4px"><small style="margin:0">${m(g.value)}만원</small><small>넣은 돈 ${m(g.principal)}만</small></div></div>`).join('')}</div></div></details>`;
+    }
     out += `<details class="more2"><summary>이번 달 시드 체크 · 이벤트 판단 · 규칙 점검 ›</summary>${checks()}</details>`;
     return out;
   }
